@@ -1,18 +1,20 @@
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
+local event = game.ReplicatedStorage.AutoAttackEvent
 
 local REQUIRED_LEVEL = 5
-local BASE_COOLDOWN = 1.2
 local RANGE = 25
+local BASE_COOLDOWN = 1.2
 local DAMAGE = 10
 
--- cari musuh terdekat (NPC)
+local activePlayers = {}
+
+-- cari musuh terdekat
 local function getNearestEnemy(character)
     local root = character:FindFirstChild("HumanoidRootPart")
     if not root then return end
 
     local nearest, dist = nil, RANGE
-
     for _, npc in pairs(workspace:GetChildren()) do
         if npc:FindFirstChild("Humanoid") and npc ~= character then
             local hrp = npc:FindFirstChild("HumanoidRootPart")
@@ -28,43 +30,40 @@ local function getNearestEnemy(character)
     return nearest
 end
 
--- auto attack loop
+-- ON / OFF dari GUI
+event.OnServerEvent:Connect(function(player, state)
+    if player.leaderstats.Level.Value < REQUIRED_LEVEL then return end
+    activePlayers[player] = state
+end)
+
+-- loop auto attack
 RunService.Heartbeat:Connect(function()
-    for _, player in pairs(Players:GetPlayers()) do
+    for player, enabled in pairs(activePlayers) do
+        if not enabled then continue end
+
         local char = player.Character
-        if not char or not char:FindFirstChild("Humanoid") then continue end
+        if not char or not char:FindFirstChild("HumanoidRootPart") then continue end
 
         local level = player.leaderstats.Level.Value
-        if level < REQUIRED_LEVEL then continue end
+        local cooldown = math.clamp(BASE_COOLDOWN - (level * 0.03), 0.25, BASE_COOLDOWN)
 
-        if not char:GetAttribute("LastAttack") then
-            char:SetAttribute("LastAttack", 0)
-        end
-
-        -- fast attack scaling
-        local cooldown = math.clamp(
-            BASE_COOLDOWN - (level * 0.03),
-            0.2,
-            BASE_COOLDOWN
-        )
-
-        if tick() - char:GetAttribute("LastAttack") < cooldown then
-            continue
-        end
+        char:SetAttribute("LastAttack", char:GetAttribute("LastAttack") or 0)
+        if tick() - char:GetAttribute("LastAttack") < cooldown then continue end
 
         local enemy = getNearestEnemy(char)
         if enemy then
             char:SetAttribute("LastAttack", tick())
 
-            -- AIM (menghadap musuh)
+            -- AIM
             char.HumanoidRootPart.CFrame =
-                CFrame.lookAt(
-                    char.HumanoidRootPart.Position,
-                    enemy.HumanoidRootPart.Position
-                )
+                CFrame.lookAt(char.HumanoidRootPart.Position, enemy.HumanoidRootPart.Position)
 
             -- DAMAGE
             enemy.Humanoid:TakeDamage(DAMAGE + level * 2)
         end
     end
+end)
+
+Players.PlayerRemoving:Connect(function(p)
+    activePlayers[p] = nil
 end)
